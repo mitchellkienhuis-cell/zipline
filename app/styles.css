@@ -165,6 +165,16 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .device .forget svg { width: 13px; height: 13px; stroke-width: 2.4; }
 .device:hover .forget, .device .forget:focus-visible { opacity: 1; }
 .device .forget:hover { color: var(--bad); }
+.head-actions { gap: 8px; }
+.device.fresh { animation: glow 2.4s ease-out 3; border-color: var(--ok); }
+.device.fresh .where { color: var(--ok); font-weight: 600; }
+.device.fresh .where i { background: var(--ok); opacity: 1; }
+.device.host { border-color: var(--accent); background: var(--accent-soft); }
+.quick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.quick strong { flex: 1; min-width: 0; }
+.invite-wide { width: 100%; justify-content: center; margin-top: 14px; }
+.invite-wide svg, #invite svg { width: 16px; height: 16px; }
+.invite-note { font-size: 12.5px; margin: 8px 2px 0; }
 body.armed .device { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
 body.armed .device .where::after { content: "· tap to send"; color: var(--accent); font-weight: 600; }
 

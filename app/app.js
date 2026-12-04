@@ -115,6 +115,9 @@ async function call(cmd, args) {
 // ----------------------------------------------------------------- staging
 
 function stage(paths) {
+  // Opened from someone's link: whatever is picked goes straight to them.
+  const host = state.host && state.devices.find((d) => d.id === state.host);
+  if (host && paths.length) return void sendTo(host, paths);
   for (const p of paths) if (!state.staged.includes(p)) state.staged.push(p);
   renderStaged();
 }
@@ -124,7 +127,8 @@ function renderStaged() {
   $("drop-empty").hidden = has;
   $("drop-staged").hidden = !has;
   document.body.classList.toggle("armed", has);
-  if (!has) return;
+  if (!has) return void renderQuick();
+  renderQuick();
   $("staged-count").textContent = `${plural(state.staged.length, "item")} ready`;
   $("chips").replaceChildren(...state.staged.map((path) =>
     el("span", { class: "chip", title: path },
@@ -201,16 +205,96 @@ function fmtClock(ms) {
   return sameDay ? time : `${d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} ${time}`;
 }
 
+// ------------------------------------------------------------------ invite
+// One link gets someone connected: it opens Zipline in their browser with
+// this device's code in it, their browser says hello, and they show up in
+// the device list here, ready to be sent to. No app, no code typing.
+
+const APP_URL = "https://mitchellkienhuis-cell.github.io/zipline/app/";
+const inviteLink = () => `${APP_URL}#add=${state.info.id}`;
+
+async function invite() {
+  const url = inviteLink();
+  const text = "I'd like to send you files with Zipline. Open this link and leave the page open:";
+  const waiting = () => {
+    toast(state.staged.length ? "They'll appear here when they open it. Then one tap sends." : "They'll appear under Devices when they open it.");
+  };
+  if (state.platform === "android") {
+    try { await backend.invoke("share_text", { text: `${text} ${url}` }); return waiting(); } catch { /* fall through to copying */ }
+  }
+  if (navigator.share) {
+    try { await navigator.share({ title: "Zipline", text, url }); return waiting(); }
+    catch (e) { if (e && e.name === "AbortError") return; }
+  }
+  try { await navigator.clipboard.writeText(url); waiting(); toast("Invite link copied. Paste it in a message to them."); }
+  catch { window.prompt("Copy this link and send it to them:", url); waiting(); }
+}
+
+// A device that was not there a moment ago (someone opened the invite, or
+// paired from their side) is pointed out, with a one-tap send if files wait.
+function noticeNewDevices(before, after) {
+  if (!before) return;
+  const known = new Set(before.map((d) => d.id));
+  const joined = after.filter((d) => d.saved && !known.has(d.id) && d.id !== state.justAdded);
+  if (joined.length === 0) return;
+  state.fresh = joined[joined.length - 1].id;
+  toast(`${joined[joined.length - 1].name} is connected`);
+  setTimeout(() => { if (state.fresh === joined[joined.length - 1].id) { state.fresh = null; renderDevices(); renderQuick(); } }, 5 * 60000);
+  if ($("pair").open) $("pair").close();
+}
+
+function renderQuick() {
+  const box = $("quick-send");
+  const device = state.fresh && state.devices.find((d) => d.id === state.fresh);
+  box.hidden = !(device && state.staged.length);
+  if (box.hidden) return;
+  box.replaceChildren(
+    el("strong", {}, `${device.name} just connected`),
+    el("button", { class: "btn primary", onclick: async () => { state.fresh = null; await sendTo(device); renderDevices(); renderQuick(); } },
+      `Send ${plural(state.staged.length, "item")} now`));
+}
+
+// The page now belongs to one conversation: sending to, and receiving from,
+// the person whose link this is.
+function hostIs(device) {
+  state.host = device.id;
+  $("drop-title").textContent = `Send files to ${device.name}`;
+  $("drop-hint").textContent = `Drop them here or pick them: they go straight to ${device.name}. Anything they send you shows up below. Keep this page open.`;
+  $("pick-files").textContent = "Choose files to send";
+  renderDevices();
+}
+
+// On the web: the page was opened from an invite link.
+async function acceptInvite() {
+  const code = new URLSearchParams(location.hash.slice(1)).get("add");
+  if (!code) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  if (code === state.info.id) return;
+  const known = state.devices.find((d) => d.id === code);
+  if (known) return hostIs(known);
+  $("drop-title").textContent = "Connecting you…";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      state.justAdded = code;
+      const device = await backend.invoke("add_device", { code });
+      return hostIs(device);
+    } catch { await new Promise((r) => setTimeout(r, 4000)); }
+  }
+  $("drop-title").textContent = "Drop files here";
+  toast("Couldn't reach the person who invited you. Ask them to keep Zipline open, then open the link again.");
+}
+
 // ----------------------------------------------------------------- devices
 
 function renderDevices() {
   $("devices-empty").hidden = state.devices.length > 0;
   $("devices").replaceChildren(...state.devices.map((d) => {
-    const card = el("button", { class: `device${d.nearby ? " nearby" : ""}`, "data-device": d.id, onclick: () => sendTo(d) },
+    const card = el("button", { class: `device${d.nearby ? " nearby" : ""}${d.id === state.fresh ? " fresh" : ""}`, "data-device": d.id, onclick: () => { if (state.fresh === d.id) state.fresh = null; return sendTo(d); } },
       el("span", { class: "avatar", html: deviceIcon(d.name) }),
       el("span", { class: "meta" },
         el("div", { class: "name" }, d.name),
-        el("div", { class: "where" }, el("i"), d.nearby ? "Nearby" : "Paired")));
+        el("div", { class: "where" }, el("i"), d.id === state.fresh ? "Just joined" : d.id === state.host ? "Invited you" : d.nearby ? "Nearby" : "Paired")));
+    if (d.id === state.host) card.classList.add("host");
     if (handing.has(d.id)) card.disabled = true;
     if (d.saved) {
       card.append(el("span", { class: "forget", role: "button", tabindex: "0", title: "Forget this device", html: ICON.x,
@@ -428,24 +512,28 @@ function wire() {
     if (dir) { state.info = await call("set_download_dir", { dir }); renderInfo(); }
   };
 
+  for (const id of ["invite", "invite-staged", "invite-pair"]) $(id).onclick = (e) => { e.preventDefault(); invite(); };
   $("open-pair").onclick = async () => {
     $("pair-error").textContent = "";
     $("their-code").value = "";
     $("pair").showModal();
-    if (!$("qr").firstChild) $("qr").innerHTML = await call("qr_svg");
+    if (!$("qr").firstChild) $("qr").innerHTML = await call("qr_svg", { text: inviteLink() });
   };
   $("copy-code").onclick = async () => {
     try { await navigator.clipboard.writeText(state.info.id); toast("Code copied"); }
     catch { toast("Select the code and copy it manually"); }
   };
   const connect = async () => {
-    const code = $("their-code").value.trim();
+    // A pasted or scanned invite link works as well as a bare code.
+    const typed = $("their-code").value.trim();
+    const code = (typed.match(/[#&?]add=([0-9a-f]{64})/i) || [])[1] || typed;
     if (!code) return;
     const button = $("connect");
     button.disabled = true;
     button.textContent = "Connecting…";
     $("pair-error").textContent = "";
     try {
+      state.justAdded = code;
       const device = await backend.invoke("add_device", { code });
       $("pair").close();
       toast(`Connected to ${device.name}`);
@@ -530,7 +618,13 @@ async function main() {
   document.addEventListener("visibilitychange", () => { if (!document.hidden) collectShared(); });
   window.addEventListener("focus", collectShared);
   await backend.listen((event) => {
-    if (event.type === "devices") { state.devices = event.devices; renderDevices(); }
+    if (event.type === "devices") {
+      const before = state.info ? state.devices : null;
+      state.devices = event.devices;
+      noticeNewDevices(before, event.devices);
+      renderDevices();
+      renderQuick();
+    }
     if (event.type === "queue") { state.queue = event.queue; renderQueue(); }
     if (event.type === "transfer") {
       state.transfers.set(event.transfer.id, event.transfer);
@@ -568,6 +662,7 @@ async function main() {
   setTransfers(snap.transfers);
   renderQueue();
   collectShared();
+  if (state.platform === "web") acceptInvite();
 }
 
 // ------------------------------------------------------------ browser mock
@@ -895,7 +990,7 @@ async function webBackend(mod) {
         case "respond": return engine.respond(a.id, a.accept);
         case "cancel": return engine.cancel(a.id);
         case "clear_finished": return JSON.parse(engine.clear_finished());
-        case "qr_svg": return engine.qr_svg();
+        case "qr_svg": return engine.qr_svg(a.text);
         case "take_shared": return [];
         default: return undefined;
       }

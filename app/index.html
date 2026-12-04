@@ -41,7 +41,8 @@
       <div class="drop-staged" id="drop-staged" hidden>
         <div class="staged-head">
           <strong id="staged-count"></strong>
-          <span class="muted">Now choose a device below</span>
+          <span class="muted">Now choose a device below, or</span>
+          <button class="link" id="invite-staged">invite someone by link</button>
           <span class="spacer"></span>
           <button class="link" id="add-more">Add more</button>
           <button class="link" id="clear-staged">Clear</button>
@@ -54,6 +55,7 @@
           <input type="datetime-local" id="later-at" hidden aria-label="Send at">
         </div>
         <p class="muted mode-hint" id="mode-hint"></p>
+        <div class="quick" id="quick-send" hidden></div>
       </div>
     </section>
 
@@ -65,9 +67,14 @@
     <section>
       <div class="section-head">
         <h2>Devices</h2>
-        <button class="btn small" id="open-pair">
-          <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Add device
-        </button>
+        <div class="row head-actions">
+          <button class="btn small primary" id="invite" title="Send someone a link. They open it in any browser and appear here.">
+            <svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M6 12H5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1"/></svg> Invite by link
+          </button>
+          <button class="btn small" id="open-pair">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg> Add device
+          </button>
+        </div>
       </div>
       <div class="devices" id="devices"></div>
       <div class="empty" id="devices-empty">
@@ -96,7 +103,7 @@
       <h3>Add a device</h3>
       <button class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </form>
-    <p class="muted">Works anywhere, not just on the same Wi‑Fi. Scan or paste the other device's code here, or let them scan yours. You only do this once.</p>
+    <p class="muted">Works anywhere, not just on the same Wi‑Fi. Let them scan this with their phone's camera: it opens Zipline in their browser, already connected to you. Or paste their code or link below. You only do this once.</p>
     <label class="field">
       <span>Their code</span>
       <div class="row">
@@ -117,6 +124,8 @@
         <button class="btn small" id="copy-code">Copy code</button>
       </div>
     </div>
+    <button class="btn invite-wide" id="invite-pair" type="button"><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M6 12H5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1"/></svg> Or send them an invite link</button>
+    <p class="muted invite-note">No app needed on their side: the link opens Zipline in their browser, already connected to this device.</p>
   </dialog>
 
   <dialog id="settings">
