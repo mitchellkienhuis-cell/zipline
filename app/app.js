@@ -21,7 +21,7 @@ async function chooseBackend() {
   const params = new URLSearchParams(location.search);
   if (!params.has("demo") && !params.has("mock") && location.protocol.startsWith("http")) {
     let mod = null;
-    try { mod = await import("./pkg/zipline_web.js"); } catch { /* plain preview: no engine bundled */ }
+    try { mod = await import("./pkg/zipline_web.js?v=0.2.4-1796551238"); } catch { /* plain preview: no engine bundled */ }
     if (mod) return webBackend(mod);
   }
   return mockBackend();
@@ -84,6 +84,7 @@ const ICON = {
   check: '<svg viewBox="0 0 24 24"><path d="m5 12.500 4.500 4.500L19 7.500"/></svg>',
   alert: '<svg viewBox="0 0 24 24"><path d="M12 8v5m0 3.500v.010"/><circle cx="12" cy="12" r="9"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  more: '<svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18.5" cy="12" r="1.2"/></svg>',
   clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
 };
 
@@ -188,15 +189,21 @@ async function handOver(device, paths) {
     await call("send_later", { deviceId: device.id, paths, atMs: at });
     toast(`Scheduled for ${fmtClock(at)}`);
   } else {
-    await call("send", { deviceId: device.id, paths });
+    const id = await call("send", { deviceId: device.id, paths });
+    if (typeof id === "string") sent.set(id, { deviceId: device.id, paths: [...paths] });
   }
   if (paths === state.staged) {
     state.staged = [];
     setMode("now");
     renderStaged();
   }
-  $("activity").hidden = false;
+  updateSections();
+  // What was just started should be in view, also on a small screen.
+  if (mode === "now") requestAnimationFrame(() => $("activity").scrollIntoView({ behavior: "smooth", block: "nearest" }));
 }
+
+// What each send consisted of, so a failed one can be tried again.
+const sent = new Map();
 
 function fmtClock(ms) {
   const d = new Date(ms);
@@ -286,25 +293,65 @@ async function acceptInvite() {
 
 // ----------------------------------------------------------------- devices
 
+function deviceCard(d) {
+  const label = d.id === state.fresh ? "Just joined" : d.id === state.host ? "Invited you"
+    : d.nearby ? (d.saved ? "Nearby · saved" : "Nearby") : "Saved";
+  const card = el("button", { class: `device${d.nearby ? " nearby" : ""}${d.id === state.fresh ? " fresh" : ""}`, "data-device": d.id,
+    title: d.alias ? `Calls itself “${d.their_name}”` : "",
+    onclick: () => { if (state.fresh === d.id) state.fresh = null; return sendTo(d); } },
+    el("span", { class: "avatar", html: deviceIcon(`${d.name} ${d.their_name || ""}`) }),
+    el("span", { class: "meta" },
+      el("div", { class: "name" }, d.name),
+      el("div", { class: "where" }, el("i"), label)));
+  if (d.id === state.host) card.classList.add("host");
+  if (handing.has(d.id)) card.disabled = true;
+  const open = (e) => { e.stopPropagation(); e.preventDefault(); openDevice(d.id); };
+  card.append(el("span", { class: "more", role: "button", tabindex: "0", title: "Name, save or forget", "aria-label": `Options for ${d.name}`, html: ICON.more,
+    onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") open(e); } }));
+  return card;
+}
+
+// Nearby devices are found by themselves and need no adding. Saved ones are
+// the user's own devices and people they send to more often: those work from
+// anywhere.
 function renderDevices() {
-  $("devices-empty").hidden = state.devices.length > 0;
-  $("devices").replaceChildren(...state.devices.map((d) => {
-    const card = el("button", { class: `device${d.nearby ? " nearby" : ""}${d.id === state.fresh ? " fresh" : ""}`, "data-device": d.id, onclick: () => { if (state.fresh === d.id) state.fresh = null; return sendTo(d); } },
-      el("span", { class: "avatar", html: deviceIcon(d.name) }),
-      el("span", { class: "meta" },
-        el("div", { class: "name" }, d.name),
-        el("div", { class: "where" }, el("i"), d.id === state.fresh ? "Just joined" : d.id === state.host ? "Invited you" : d.nearby ? "Nearby" : "Paired")));
-    if (d.id === state.host) card.classList.add("host");
-    if (handing.has(d.id)) card.disabled = true;
-    if (d.saved) {
-      card.append(el("span", { class: "forget", role: "button", tabindex: "0", title: "Forget this device", html: ICON.x,
-        onclick: async (e) => {
-          e.stopPropagation();
-          await call("remove_device", { id: d.id });
-        } }));
-    }
-    return card;
-  }));
+  const web = state.platform === "web";
+  const nearby = state.devices.filter((d) => d.nearby);
+  const saved = state.devices.filter((d) => d.saved && !d.nearby);
+  $("nearby-group").hidden = web;
+  $("devices-nearby").replaceChildren(...nearby.map(deviceCard));
+  $("nearby-empty").hidden = nearby.length > 0;
+  $("nearby-empty").classList.toggle("slim", saved.length > 0);
+  $("saved-group").hidden = saved.length === 0;
+  $("devices-saved").replaceChildren(...saved.map(deviceCard));
+  $("devices-empty").hidden = !web || saved.length > 0;
+}
+
+function openDevice(id) {
+  const d = state.devices.find((x) => x.id === id);
+  if (!d) return;
+  state.editing = id;
+  $("device-title").textContent = d.name;
+  $("device-name").value = d.alias || "";
+  $("device-name").placeholder = d.their_name || d.name;
+  $("device-their").textContent = `It calls itself “${d.their_name || d.name}”. A name you give it here is only shown on this device.`;
+  $("device-note").textContent = !d.saved
+    ? "Found on this Wi‑Fi. Save it and you can also send to it when you're somewhere else."
+    : state.platform === "web" ? "Saved in this browser."
+    : "Saved: you can send to it from anywhere, as long as Zipline is open on it.";
+  $("device-forget").hidden = !d.saved;
+  $("device-save").textContent = d.saved ? "Save name" : "Save device";
+  $("device").showModal();
+}
+
+async function saveDevice() {
+  const d = state.devices.find((x) => x.id === state.editing);
+  if (!d) return $("device").close();
+  const name = $("device-name").value.trim();
+  if (name || d.alias) await call("rename_device", { id: d.id, name });
+  else if (!d.saved) await call("save_device", { id: d.id });
+  $("device").close();
+  toast(d.saved ? (name ? `Now called ${name}` : "Name cleared") : `${name || d.name} is saved`);
 }
 
 // --------------------------------------------------------------- transfers
@@ -355,11 +402,21 @@ function renderTransfer(t) {
       el("div", { class: `wire ${sending ? "tx" : "rx"}` }, me,
         el("div", { class: "cable" }, el("i", { class: "fill" }), el("b"), el("b"), el("b")), peer));
     rows.set(t.id, row);
-    $("transfers").prepend(row);
   }
   const { title, status } = describe(t);
   const asking = t.direction === "receive" && t.state === "waiting";
   const active = ACTIVE.includes(t.state);
+  // A request that needs an answer sits at the very top of the window, not
+  // at the bottom of the activity list where it is easy to miss.
+  const home = asking ? $("asks") : $("transfers");
+  if (row.parentNode !== home) {
+    const arriving = asking && !row.parentNode;
+    home.prepend(row);
+    if (arriving) {
+      toast(`${t.peer_name} wants to send you ${t.files_total === 1 ? "a file" : "files"}`);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  }
 
   if (t.state === "done" && row.dataset.state && row.dataset.state !== "done") row.classList.add("landed");
   row.dataset.state = t.state;
@@ -389,7 +446,9 @@ function renderTransfer(t) {
 
   // Buttons are rebuilt only when the set changes, so a click is never lost
   // to a progress update landing mid-press.
-  const mode = asking ? "ask" : active ? "active" : t.state === "done" && t.save_path && !state.mobile && state.platform !== "web" ? "show" : "none";
+  const mode = asking ? "ask" : active ? "active"
+    : t.state === "done" && t.save_path && !state.mobile && state.platform !== "web" ? "show"
+    : t.state === "failed" && t.direction === "send" && sent.has(t.id) ? "retry" : "none";
   if (row.dataset.mode !== mode) {
     row.dataset.mode = mode;
     const actions = row.querySelector(".actions");
@@ -403,9 +462,29 @@ function renderTransfer(t) {
     } else if (mode === "show") {
       const path = t.save_path;
       actions.append(el("button", { class: "btn small", onclick: () => call("reveal", { path }) }, "Show file"));
+    } else if (mode === "retry") {
+      actions.append(el("button", { class: "btn small primary", onclick: async (e) => {
+        const again = sent.get(t.id);
+        e.target.disabled = true;
+        try {
+          const id = await call("send", again);
+          sent.delete(t.id);
+          if (typeof id === "string") sent.set(id, again);
+          row.remove(); rows.delete(t.id); state.transfers.delete(t.id);
+        } catch { e.target.disabled = false; }
+      } }, "Try again"));
     }
   }
+  updateSections();
   refreshWaitingRoom();
+}
+
+// Which sections have something to show, and the count in the window title.
+function updateSections() {
+  const asks = $("asks").childElementCount;
+  $("asks-section").hidden = asks === 0;
+  $("activity").hidden = $("transfers").childElementCount === 0 && state.queue.outgoing.length === 0;
+  document.title = asks ? `(${asks}) Zipline` : "Zipline";
 }
 
 // "Play while you wait" is offered while something is in flight, and the
@@ -462,7 +541,7 @@ function renderQueue() {
       : o.announced ? `Ready whenever ${o.peer_name} wants it · ${fmtBytes(o.bytes)}`
       : `Will tell ${o.peer_name} as soon as it's online · ${fmtBytes(o.bytes)}`,
     el("button", { class: "btn small", onclick: () => call("cancel_queued", { id: o.id }) }, "Cancel"))));
-  $("activity").hidden = state.transfers.size === 0 && outgoing.length === 0;
+  updateSections();
 }
 
 function setTransfers(list) {
@@ -472,8 +551,27 @@ function setTransfers(list) {
   }
   // Oldest first so the newest ends up on top.
   for (const t of [...list].reverse()) { state.transfers.set(t.id, t); renderTransfer(t); }
-  $("activity").hidden = state.transfers.size === 0 && state.queue.outgoing.length === 0;
+  updateSections();
   refreshWaitingRoom();
+}
+
+// Events sent while the app was asleep or in the background never arrive,
+// so whenever it is looked at again the lists are brought up to date (and
+// the engine is told to check its connections).
+let lastSync = 0;
+async function resync(wake) {
+  if (backend.mock || !state.info || document.hidden) return;
+  if (wake && Date.now() - lastSync < 1500) return;
+  lastSync = Date.now();
+  let snap;
+  try { snap = await backend.invoke(wake ? "wake" : "snapshot"); } catch { return; }
+  if (!snap) return;
+  state.devices = snap.devices;
+  state.queue = snap.queue || state.queue;
+  renderDevices();
+  renderQuick();
+  setTransfers(snap.transfers);
+  renderQueue();
 }
 
 // ---------------------------------------------------------------- settings
@@ -518,6 +616,15 @@ function wire() {
     $("their-code").value = "";
     $("pair").showModal();
     if (!$("qr").firstChild) $("qr").innerHTML = await call("qr_svg", { text: inviteLink() });
+  };
+  $("device-save").onclick = saveDevice;
+  $("device-name").onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); saveDevice(); } };
+  $("device-forget").onclick = async () => {
+    const d = state.devices.find((x) => x.id === state.editing);
+    $("device").close();
+    if (!d) return;
+    await call("remove_device", { id: d.id });
+    toast(d.nearby ? `${d.name} is no longer saved` : `${d.name} forgotten`);
   };
   $("copy-code").onclick = async () => {
     try { await navigator.clipboard.writeText(state.info.id); toast("Code copied"); }
@@ -615,8 +722,11 @@ async function main() {
     return;
   }
   wire();
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) collectShared(); });
-  window.addEventListener("focus", collectShared);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { collectShared(); resync(true); } });
+  window.addEventListener("focus", () => { collectShared(); resync(true); });
+  window.addEventListener("online", () => resync(true));
+  window.addEventListener("pageshow", () => resync(true));
+  setInterval(() => resync(false), 20000);
   await backend.listen((event) => {
     if (event.type === "devices") {
       const before = state.info ? state.devices : null;
@@ -629,7 +739,6 @@ async function main() {
     if (event.type === "transfer") {
       state.transfers.set(event.transfer.id, event.transfer);
       renderTransfer(event.transfer);
-      $("activity").hidden = false;
     }
   });
   const snap = await call("snapshot");
@@ -649,10 +758,12 @@ async function main() {
     document.body.classList.add("web");
     $("drop-hint").textContent = "or pick them, then choose where they go";
     $("change-dir").hidden = !window.showDirectoryPicker;
+    $("saved-title").textContent = "Your devices";
+    $("saved-hint").textContent = "saved in this browser";
     $("devices-empty").replaceChildren(
       el("p", {}, el("strong", {}, "No devices yet")),
-      el("p", { class: "muted" }, "Open Zipline on your phone or computer, choose Add device there, and enter this browser's code. Or press Add device here and paste theirs."),
-      el("p", { class: "muted" }, "Keep this tab open while files are moving."));
+      el("p", { class: "muted" }, "Press Invite by link and send the link to whoever you want to share with: they appear here. Or press Add device and paste the code from Zipline on your phone or computer."),
+      el("p", { class: "muted" }, "A browser can't see devices on the Wi‑Fi by itself; the Zipline apps can. Keep this tab open while files are moving."));
     $("mode-hint").dataset.web = "1";
   }
   renderInfo();
@@ -694,7 +805,7 @@ function mockBackend() {
     if (name === "send") {
       push(done); push(sending);
       // On a phone the action is below the fold: bring devices + activity into view.
-      if (mobileDemo) window.scrollTo(0, $("devices").closest("section").offsetTop - 76);
+      if (mobileDemo) window.scrollTo(0, $("devices-nearby").closest("section").offsetTop - 76);
     }
     if (name === "ready") {
       queue.incoming = [
@@ -728,6 +839,7 @@ function mockBackend() {
   };
   if (!demo) setTimeout(() => push({ ...base, id: "in1", direction: "receive", peer_id: "a1", peer_name: "Mitchell's iPhone", state: "waiting", names: ["Holiday 2026"], files_total: 148, total_bytes: 2.4e9 }), 900);
   return {
+    mock: true,
     listen: async (fn) => { emit = fn; if (demo) setTimeout(() => scene(demo), 60); },
     pickFiles: async () => ["/Users/you/Movies/Keynote final.mov", "/Users/you/Documents/Budget.xlsx"],
     pickFolder: async () => ["/Users/you/Pictures/Holiday 2026"],
@@ -760,7 +872,9 @@ function mockBackend() {
           const d = { id: a.code, name: "Office laptop", nearby: false, saved: true };
           devices = [...devices, d]; emit({ type: "devices", devices }); return d;
         }
-        case "remove_device": devices = devices.filter((d) => d.id !== a.id); emit({ type: "devices", devices }); return;
+        case "remove_device": devices = devices.map((d) => d.id === a.id ? { ...d, saved: false, alias: null, name: d.their_name || d.name } : d).filter((d) => d.saved || d.nearby); emit({ type: "devices", devices }); return;
+        case "save_device": devices = devices.map((d) => d.id === a.id ? { ...d, saved: true } : d); emit({ type: "devices", devices }); return;
+        case "rename_device": devices = devices.map((d) => d.id === a.id ? { ...d, saved: true, their_name: d.their_name || d.name, alias: a.name || null, name: a.name || d.their_name || d.name } : d); emit({ type: "devices", devices }); return;
         case "send": {
           const d = devices.find((x) => x.id === a.deviceId);
           const t = { ...base, id: "s" + Date.now(), direction: "send", peer_id: d.id, peer_name: d.name, state: "connecting", names: a.paths.map(baseName).slice(0, 4), files_total: a.paths.length, total_bytes: 1.8e9, started_ms: Date.now() };
@@ -787,7 +901,7 @@ function mockBackend() {
 // files go into a folder the user picked (Chrome, Edge) or the downloads.
 
 async function webBackend(mod) {
-  await mod.default();
+  await mod.default({ module_or_path: "./pkg/zipline_web_bg.wasm?v=0.2.4-1796551238" });
   const STORE = "zipline-web";
   const MEMORY_LIMIT = 2e9;
   let emit = () => {};
@@ -981,6 +1095,9 @@ async function webBackend(mod) {
         case "set_download_dir": return withPlace(JSON.parse(engine.snapshot()).info);
         case "add_device": return JSON.parse(await engine.add_device(a.code));
         case "remove_device": return engine.remove_device(a.id);
+        case "rename_device": return engine.rename_device(a.id, a.name);
+        case "save_device": return undefined;
+        case "wake": { const snap = JSON.parse(engine.snapshot()); snap.info = withPlace(snap.info); return snap; }
         case "send": return engine.send(a.deviceId, ...resolve(a.paths));
         case "park": return engine.park(a.deviceId, ...resolve(a.paths));
         case "send_later": return engine.send_later(a.deviceId, ...resolve(a.paths), a.atMs);

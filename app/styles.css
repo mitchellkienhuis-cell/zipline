@@ -158,13 +158,25 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .device .where { font-size: 12.5px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
 .device .where i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); opacity: .5; }
 .device.nearby .where i { background: var(--ok); opacity: 1; }
-.device .forget {
-  position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; opacity: 0;
-  border: 0; border-radius: 7px; background: var(--surface-2); color: var(--muted); display: grid; place-items: center; padding: 0;
+.device .more {
+  position: absolute; top: 6px; right: 6px; width: 28px; height: 28px; opacity: .55;
+  border: 0; border-radius: 8px; background: transparent; color: var(--muted); display: grid; place-items: center; padding: 0;
 }
-.device .forget svg { width: 13px; height: 13px; stroke-width: 2.4; }
-.device:hover .forget, .device .forget:focus-visible { opacity: 1; }
-.device .forget:hover { color: var(--bad); }
+.device .more svg { width: 18px; height: 18px; stroke-width: 2.4; fill: currentColor; }
+.device .more:hover, .device .more:focus-visible { opacity: 1; background: var(--surface-2); color: var(--text); }
+.device .name { padding-right: 22px; }
+.group-head { display: flex; align-items: baseline; gap: 8px; margin: 2px 2px 10px; font-size: 13.5px; }
+.group-head .muted { font-size: 12.5px; }
+.group-head .live { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); align-self: center; animation: breathe 2s ease-in-out infinite; }
+@keyframes breathe { 50% { opacity: .35; } }
+#saved-group { margin-top: 20px; }
+.empty.slim { flex-direction: row; text-align: left; padding: 6px 2px; gap: 12px; }
+.empty.slim .radar { width: 26px; height: 26px; margin: 0; flex: none; }
+.empty.slim p:first-of-type { display: none; }
+.empty.slim p { font-size: 12.5px; margin: 0; }
+#asks-section .transfer { border-color: var(--accent); }
+.dialog-actions { margin-top: 14px; align-items: center; }
+.btn.danger { color: var(--bad); }
 .head-actions { gap: 8px; }
 .device.fresh { animation: glow 2.4s ease-out 3; border-color: var(--ok); }
 .device.fresh .where { color: var(--ok); font-weight: 600; }

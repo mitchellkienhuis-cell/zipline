@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
   <title>Zipline</title>
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=0.2.4-1796551238">
 </head>
 <body>
   <header class="top">
@@ -26,6 +26,11 @@
   </header>
 
   <main>
+    <section id="asks-section" hidden>
+      <div class="section-head"><h2>Incoming</h2></div>
+      <div class="transfers" id="asks"></div>
+    </section>
+
     <section class="drop" id="drop">
       <div class="drop-empty" id="drop-empty">
         <div class="drop-art" aria-hidden="true">
@@ -76,12 +81,20 @@
           </button>
         </div>
       </div>
-      <div class="devices" id="devices"></div>
-      <div class="empty" id="devices-empty">
-        <div class="radar" aria-hidden="true"><span></span><span></span><span></span></div>
-        <p><strong>Looking for devices nearby…</strong></p>
-        <p class="muted">Open Zipline on another device on the same Wi‑Fi and it appears here.<br>Somewhere else? Use <em>Add device</em> to connect with a code.</p>
+      <div id="nearby-group">
+        <div class="group-head"><i class="live"></i><strong>Nearby</strong><span class="muted">on this Wi‑Fi, found automatically</span></div>
+        <div class="devices" id="devices-nearby"></div>
+        <div class="empty" id="nearby-empty">
+          <div class="radar" aria-hidden="true"><span></span><span></span><span></span></div>
+          <p><strong>Looking for devices nearby…</strong></p>
+          <p class="muted">Open Zipline on another device on this Wi‑Fi and it shows up here by itself. Nothing to add.</p>
+        </div>
       </div>
+      <div id="saved-group" hidden>
+        <div class="group-head"><strong id="saved-title">Saved</strong><span class="muted" id="saved-hint">reachable from anywhere</span></div>
+        <div class="devices" id="devices-saved"></div>
+      </div>
+      <div class="empty" id="devices-empty" hidden></div>
     </section>
 
     <section id="activity" hidden>
@@ -103,7 +116,7 @@
       <h3>Add a device</h3>
       <button class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
     </form>
-    <p class="muted">Works anywhere, not just on the same Wi‑Fi. Let them scan this with their phone's camera: it opens Zipline in their browser, already connected to you. Or paste their code or link below. You only do this once.</p>
+    <p class="muted">For devices that aren't on this Wi‑Fi, or that you send to often: once added, they work from anywhere. Let them scan this with their phone's camera, or paste their code or link below. You only do this once.</p>
     <label class="field">
       <span>Their code</span>
       <div class="row">
@@ -126,6 +139,24 @@
     </div>
     <button class="btn invite-wide" id="invite-pair" type="button"><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4"/><path d="M6 12H5a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-6a1 1 0 0 0-1-1h-1"/></svg> Or send them an invite link</button>
     <p class="muted invite-note">No app needed on their side: the link opens Zipline in their browser, already connected to this device.</p>
+  </dialog>
+
+  <dialog id="device">
+    <form method="dialog" class="dialog-head">
+      <h3 id="device-title">Device</h3>
+      <button class="icon-btn" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </form>
+    <label class="field">
+      <span>Name</span>
+      <input id="device-name" maxlength="40" autocomplete="off">
+      <small class="muted" id="device-their"></small>
+    </label>
+    <p class="muted" id="device-note"></p>
+    <div class="row dialog-actions">
+      <button class="btn danger" id="device-forget" type="button">Forget</button>
+      <span class="spacer"></span>
+      <button class="btn primary" id="device-save" type="button">Save</button>
+    </div>
   </dialog>
 
   <dialog id="settings">
@@ -169,7 +200,7 @@
   </dialog>
 
   <div class="toast" id="toast" role="status"></div>
-  <script src="game.js"></script>
-  <script src="app.js"></script>
+  <script src="game.js?v=0.2.4-1796551238"></script>
+  <script src="app.js?v=0.2.4-1796551238"></script>
 </body>
 </html>
